@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Copyright 2026 NeuraWin Tech AB
+# Licensed under the Apache License, Version 2.0
+#
+# Reversible wrapper around Cuttlefish cf_vhost_user_input.
+# Intercepts touchscreen devices ONLY when cf-input-bridge's Unix socket exists;
+# otherwise execs cf_vhost_user_input.real completely untouched.
+
+REAL="${0}.real"
+BRIDGE_DIR="${CF_INPUT_BRIDGE_DIR:-/run/user/$(id -u)/cf-input-bridge}"
+ATTACH_BIN="${CF_INPUT_ATTACH_BIN:-/usr/local/bin/cf-input-attach}"
+
+cfg=""
+prev=""
+for a in "$@"; do
+    if [ "$prev" = "--device-config" ]; then
+        cfg="$a"
+        prev=""
+        continue
+    fi
+    case "$a" in
+        --device-config=*) cfg="${a#*=}" ;;
+        --device-config)   prev="--device-config" ;;
+    esac
+done
+
+if [[ "$cfg" == *touchscreen_spec_* ]] && [ -x "$ATTACH_BIN" ]; then
+    idx="${cfg##*touchscreen_spec_}"
+    sock="$BRIDGE_DIR/touch_${idx}.sock"
+    if [ -S "$sock" ]; then
+        exec "$ATTACH_BIN" \
+            --real "$REAL" \
+            --bridge "$sock" \
+            --device-config "$cfg" \
+            --index "$idx" \
+            -- "$@"
+    fi
+fi
+
+exec "$REAL" "$@"
