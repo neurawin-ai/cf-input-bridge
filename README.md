@@ -86,7 +86,35 @@ chmod +x hooks/install-input-hook.sh hooks/uninstall-input-hook.sh
 ```
 *(Note: `evdev` exclusively grabs the touchscreen via `EVIOCGRAB` while running so taps do not double-trigger on the host desktop. Pass `--no-grab` only for debugging. Ensure your user is in the `input` group so no root privileges are needed.)*
 
-### 4. Calibration examples (`--calibration "a b c d e f"`)
+### 4. Native Wayland Display Redirect & Zero-Copy Color Shim (Optional Companion)
+
+To remove Chromium and Cuttlefish's software WebRTC VP8 video encoder completely on a local Linux Wayland bench (e.g., `labwc` / `wlroots` on Raspberry Pi 5):
+
+1. **Install the unified `crosvm` wrapper + zero-copy color shim** (preserves `cf-audio-reroute`'s `--sound=` redirect and `crosvm.real` backup):
+   ```bash
+   chmod +x hooks/install-display-hook.sh hooks/crosvm.wrapper
+   ./hooks/install-display-hook.sh /usr/lib/cuttlefish-common/bin/crosvm
+   ```
+   *Why `libcf_wl_format_shim.so`?* Upstream `crosvm` (`display_wl.c`) tags `wl_shm` buffers as `WL_SHM_FORMAT_XRGB8888`, whereas Android SurfaceFlinger / `gfxstream` writes `RGBA8888` bytes (`WL_SHM_FORMAT_XBGR8888`). Cuttlefish's internal `webRTC` Wayland server ignores the tag; standards-compliant compositors (`labwc`) obey it, swapping Red and Blue. When `libwayland-dev` is present at build time, CMake builds `libcf_wl_format_shim.so` (`src/wl_format_shim.c`), which intercepts `wl_proxy_marshal_array_flags` once at swapchain buffer creation to rewrite `XRGB8888 → XBGR8888` (`ARGB8888 → ABGR8888`) with **zero pixel copies and zero runtime CPU overhead**.
+
+2. **Point `crosvm` to the host Wayland compositor** by writing the target file before `cvd start`:
+   ```bash
+   echo "wayland:/run/user/$(id -u)/wayland-0" > /run/user/$(id -u)/cf-display.target
+   ```
+   *(Delete `/run/user/$(id -u)/cf-display.target` and restart Cuttlefish anytime to return cleanly to stock WebRTC display.)*
+
+3. **Borderless fullscreen rule for `labwc`** (`~/.config/labwc/rc.xml`, then `pkill -HUP -x labwc`):
+   ```xml
+   <windowRules>
+     <windowRule title="crosvm" serverDecoration="no">
+       <action name="MoveTo" x="0" y="0"/>
+       <action name="ToggleFullscreen"/>
+     </windowRule>
+   </windowRules>
+   ```
+   *(Raspberry Pi 5 / Broadcom V3D 7.1 note: if `SurfaceView` layers such as map viewports render solid red due to `gfxstream` `CompositorVk` memory-type failures, run `adb shell 'su 0 service call SurfaceFlinger 1008 i32 1'` after boot to disable HWC overlays.)*
+
+### 5. Calibration examples (`--calibration "a b c d e f"`)
 ```bash
 # Identity (default)
 --calibration "1 0 0 0 1 0"

@@ -6,7 +6,8 @@
 # Intercepts touchscreen devices ONLY when cf-input-bridge's Unix socket exists;
 # otherwise execs cf_vhost_user_input.real completely untouched.
 
-REAL="${0}.real"
+SELF="$(readlink -f "$0")"
+REAL="${SELF}.real"
 BRIDGE_DIR="${CF_INPUT_BRIDGE_DIR:-/run/user/$(id -u)/cf-input-bridge}"
 ATTACH_BIN="${CF_INPUT_ATTACH_BIN:-/usr/local/bin/cf-input-attach}"
 

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Copyright 2026 NeuraWin Tech AB
+# Licensed under the Apache License, Version 2.0
+#
+# Reversible wrapper around Cuttlefish crosvm.
+# Redirects:
+#   1. --sound=*        -> $CF_AUDIO_REROUTE_SOCK (if socket exists; cf-audio-reroute)
+#   2. --wayland-sock=* -> native Wayland or X11 target from $CF_DISPLAY_TARGET_FILE
+#      ("wayland:/run/user/1000/wayland-0" or "x11::0"); falls back to stock WebRTC otherwise.
+
+SELF="$(readlink -f "$0")"
+REAL_BIN="${SELF}.real"
+REROUTE_SOCK="${CF_AUDIO_REROUTE_SOCK:-/tmp/cf-audio-reroute.sock}"
+DISPLAY_TARGET_FILE="${CF_DISPLAY_TARGET_FILE:-/run/user/$(id -u)/cf-display.target}"
+
+DISPLAY_TARGET=""
+if [ -f "$DISPLAY_TARGET_FILE" ]; then
+    DISPLAY_TARGET="$(tr -d '\r\n' < "$DISPLAY_TARGET_FILE")"
+fi
+
+NEED_REWRITE=0
+[ -S "$REROUTE_SOCK" ] && NEED_REWRITE=1
+[ -n "$DISPLAY_TARGET" ] && NEED_REWRITE=1
+
+if [ "$NEED_REWRITE" -eq 1 ]; then
+    ARGS=()
+    for arg in "$@"; do
+        case "$arg" in
+            --sound=*)
+                if [ -S "$REROUTE_SOCK" ]; then
+                    ARGS+=("--sound=${REROUTE_SOCK}")
+                else
+                    ARGS+=("$arg")
+                fi
+                ;;
+            --wayland-sock=*)
+                case "$DISPLAY_TARGET" in
+                    wayland:*)
+                        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+                        WL_SHIM="${CF_WL_FORMAT_SHIM:-/usr/local/lib/libcf_wl_format_shim.so}"
+                        if [ -f "$WL_SHIM" ] && [ "${CF_DISABLE_WL_SHIM:-0}" != "1" ]; then
+                            export LD_PRELOAD="${WL_SHIM}${LD_PRELOAD:+:$LD_PRELOAD}"
+                        fi
+                        ARGS+=("--wayland-sock=${DISPLAY_TARGET#wayland:}")
+                        ;;
+                    x11:*)
+                        ARGS+=("--x-display=${DISPLAY_TARGET#x11:}")
+                        ;;
+                    *)
+                        ARGS+=("$arg")
+                        ;;
+                esac
+                ;;
+            *)
+                ARGS+=("$arg")
+                ;;
+        esac
+    done
+    exec "$REAL_BIN" "${ARGS[@]}"
+fi
+
+exec "$REAL_BIN" "$@"

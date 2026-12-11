@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(cf_input_bridge VERSION 0.1.0 LANGUAGES CXX)
+project(cf_input_bridge VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,4 +53,15 @@ if(UNIX)
     install(TARGETS cf-input-bridge cf-input-attach
         RUNTIME DESTINATION bin
     )
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_path(WAYLAND_CLIENT_INCLUDE_DIR wayland-client.h)
+        find_library(WAYLAND_CLIENT_LIB wayland-client)
+        if(WAYLAND_CLIENT_INCLUDE_DIR AND WAYLAND_CLIENT_LIB)
+            add_library(cf_wl_format_shim SHARED src/wl_format_shim.c)
+            target_include_directories(cf_wl_format_shim PRIVATE ${WAYLAND_CLIENT_INCLUDE_DIR})
+            target_link_libraries(cf_wl_format_shim PRIVATE ${WAYLAND_CLIENT_LIB} dl)
+            install(TARGETS cf_wl_format_shim LIBRARY DESTINATION lib)
+        endif()
+    endif()
 endif()
